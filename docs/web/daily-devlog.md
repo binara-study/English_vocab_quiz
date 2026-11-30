@@ -4085,9 +4085,24 @@ or Enterprise`を選択
 ### 次回やること
 - AI駆動開発
   
-## 2026-11-29
+## 2026-11-30
 ### 作業内容
 #### Claude Code 学習
+- [学習ログ](https://github.com/binara-study/Claude-Code-study-log.git)
+
+#### Claude Code導入
+##### CLAUDE.md作成
+- `claude`で起動して`/init`で初期バージョンを作らせる
+- `CLAUDE.md`を調整
+  - `/doctor`で削る候補を提案させる
+  ```
+   ルートのCLAUDE.mdから、コードを読めば分かる約22行を削除
+   バックエンドとフロントエンドのセクションを、各サブフォルダのCLAUDE.mdに移動
+  ```
+  - 必要な情報を追加する
+  -  
+- [詳細](https://github.com/binara-study/Claude-Code-study-log/blob/e44c26b6c1508ebde5cbf80b341500cd8b1c00d8/CLAUDE_dot_md.md)
+
 
 ### 設計・判断
 ### 学んだこと
