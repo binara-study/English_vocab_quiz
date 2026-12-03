@@ -4355,6 +4355,7 @@ or Enterprise`を選択
     全問正解時のエッジケース：正誤関わらず表示する
     フロントエンド：詳細ボタン、色合い、配置など明確に
     ```
+‐ `git push -u origin feature/challenge-history`でブランチをプッシュして作業中断　ブランチの追加を確認
   
 ### 設計・判断
 - `deploy.yml`の修正　新しく追加した`web/vps-web/backend/CLAUDE.md`がCDでデプロイされないように `--exclude='CLAUDE.md'`を追加した
