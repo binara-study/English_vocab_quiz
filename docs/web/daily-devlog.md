@@ -4223,11 +4223,146 @@ or Enterprise`を選択
 ックエンドコードは変更しない　　・既存のコードに変更を加えた場合は、その箇所を説明する　　について、フロントエンドの変更にも同様のルールを適用したいので　ルートに移動する
 - プロンプト送信
 - Planモードで"Web版アプリに挑戦履歴を確認する機能を追加したい　機能の詳細は　@docs/specs/challenge_history.md　に記載　今回だけの追加ルール：「バックエンドを制作してテストをした後、フロントエンドにとりかかる前に一時停止して、指示者の確認が終わるまで待つ。指示者の確認と了承を得たあとにフロントエンドを制作、テストを実行する」"
+---
+- プロンプトを送信する前にブランチを切って作業を行ってみることにした
+- [学習ログ](https://github.com/binara-study/DevOps-Study-Log/tree/4761750944393a9543b84b7dc13b900453836893/Git/Branch)
+- `git pull`で最新版を取得
+- `git checkout -b feature/challenge-history`でブランチを作成
+- `git branch -a`で新ブランチにいることを確認
+---
+- featureブランチ上でclaudeを起動、Planモードでプロンプトを送信
+- 送信結果
+```
+ Ready to code?
+
+ Here is Claude's plan:
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 挑戦履歴機能 実装計画
+
+ Context
+
+ Web版(web/vps-web)に過去の挑戦結果を確認できる機能を追加する。仕様は docs/specs/challenge_history.md。
+ 今回だけの進行ルール: バックエンド実装＋テスト実行 → 結果報告して一時停止 → 指示者の確認・了承後にフロントエンド実装＋テスト。
+
+ フェーズ1: バックエンド (web/vps-web/backend/)
+
+ 1. 新テーブル sql_dbmodels.py（追記のみ。既存テーブルは変更しない）
+
+ SQLChallengeHistory (webquiz_challenge_history)
+ - history_id Integer PK autoincrement
+ - uid Integer FK webquiz_users.uid, index
+ - attempt(問題数), score, percentage(Float)
+ - wrong_words Text（JSON文字列。全問正解は空配列）
+ - created_at DateTime(timezone) default now
+ - 起動時の create_all(main.py:87)で自動作成される（既存テーブル非変更ルールに合致）。
+
+ 2. 保存 main.py の check_and_counter（146-191）
+
+ - 履歴データは check_and_counter 自身の結果(score/attempt/percentage/不正解の単語)から
+   作る。ユーザー入力を直接保存しない（縛り）。
+ - 既存クエリを SQLQuestion.id, .meaning → .word 
+   も取得に変更（不正解の単語名のため）。クエリチェーン query().filter().all() は維持。
+ - 新ヘルパー save_history(uid, result_dict, wrong_words, db) を追加し、return 
+   直前に呼ぶ。add → commit。
+ - 上限1000件: 保存後、そのuidの件数が1000超なら古い順に超過分を削除。
+ - attempt == 0 の場合は保存しない（既存の percentage 未定義バグには触れない）。
+ - 戻り値 dict は変更しない（既存テストの完全一致を維持）。
+ - CLAUDE.md 規約「DB変更には origin_checker」に従い、POST /api/quiz に Depends(origin_checker) を追加（既存コード変更箇所として報告。フロントは fetch で 
+   Origin が付くため影響なし。直接関数呼び出しの既存テストにも影響なし）。
+
+ 3. 取得 GET /api/history
+
+ - 依存: login_checker のみ（単語0件でも履歴は見られるよう word_exist_checker は付けない）。クエリ/ボディ引数なし。
+ - uid = request.session.get('uid') で filter(uid == uid)、order_by(created_at desc, history_id desc).limit(1000)。
+ - 返却: [{"times_ago": 1.., "score", "attempt", "percentage", "wrong_words": [...], "created_at": ISO}]。times_ago は新しい順に 1,2,3…（「何回前」）。履歴なしは 
+   []、全問正解は wrong_words: []。「なし」「挑戦した履歴が存在しません」の文言表示はフロント担当。
+
+ 4. テスト (tests/)
+
+ - 新規 tests/test_history.py: get_history（自uidでfilterされる、新しい順/times_ago、空、全問正解、1000件上限のlimit）、save_history（追加・commit・1000超で古い削除・attempt=0は保存しない・wrong_words内容）。
+ - 修正 tests/test_check_and_counter.py: Row に word を追加、履歴保存呼び出し(db.add/commit)の確認を追記（変更した関数に対応するテストのみ）。
+ - 実行: python -m pytest tests/ -v（全既存テスト含む）。要 PostgreSQL＋環境変数。
+ - ここで結果を報告し、一時停止してユーザーの確認を待つ。
+
+ フェーズ2: フロントエンド（バックエンド承認後のみ着手）(web/vps-web/frontend/)
+
+ - src/api/historyApi.ts 新規（dataApi.ts と同じ型ガード方式、GET /history, credentials: "include"）。型は src/types/ に追加。
+ - src/pages/HistoryPage.tsx(+css) 新規: ⌂ ホームへ の Link（DataPage の .top-nav/.back-link と同形式）、overflow-y:auto のスクロールリスト。各行に 何回前・点数(score/attempt)・%・間違えた単語（空なら「なし」）・日時。空なら「挑戦した履歴が存在しません」。loading/エラー再試行/401,403はホームへ戻す（DataPage/QuizPage に倣う）。
+ - App.tsx に /history ルート追加、main.tsx に CSS import 追加。
+ - HomePage.tsx:49 の disabled「前回結果 Coming Soon」を <Link to="/history">挑戦履歴</Link> に変更。
+ - テスト: tests/pages.test.mjs:62-93 の「only previous results disabled」を新構成に更新、新規 tests/history.test.mjs（API呼び出し、空/全問正解/一覧表示、ホームリンク、ホームのリンク）。
+ - 実行: npm test（既存含む）と npm run build（型チェック）。
+
+ 検証・報告
+
+ - バックエンド: python -m pytest tests/ -v 全件成功を報告 → 停止。
+ - フロント: npm test 全件成功＋npm run build を報告。
+ - 自分の履歴だけ返ること: uid フィルタを mock チェーンのテストで確認。
+ - ライブラリのバージョンは変更しない。関連外のコードは触らない。変更した既存箇所（check_and_counter のクエリ・origin_checker追加、HomePage ボタン、既存テスト2箇所）は最後に列挙して報告する。
+```
+- DB設計で間違えた単語をJSONで保存する仕組みになっていて、今後追加する予定の各単語の間違えた回数の集計機能への拡張と相性が悪いから修正させる
+- 追加で、正解した単語も保存させるようにして各単語の正誤履歴集計機能を将来的に追加できるようにする
+
+- **設計を変更**
+  - 挑戦回、日時、点数、％、間違えた単語を一覧表示する設計から↓に変更する
+  
+  - 履歴一覧には何回前・点数・%・日時だけを表示し、「詳細」ボタンを付ける
+  - 詳細画面にはその挑戦の全単語の正誤と、各単語の直近5回分の正誤を 〇✕ で表示する
+ 
+  - 履歴はuidとhistory_idで絞ることでユーザーを識別するバックエンドを用意
+  - spacの設計ファイルを変更して再度命令する
+ 
+  - 変更箇所
+    - 追加箇所
+    - ＃＃　機能　の追加
+    ```
+    ## 機能
+    1. ホーム画面の「挑戦履歴」ボタンを押す
+    2. 履歴一覧が表示される(何回前・点数・%・日時)
+    3. 各履歴の「詳細」ボタンを押す
+    4. その挑戦の全単語の正誤と、ユーザー毎の各単語の直近5回分の 〇✕ が表示される
+    5. ホームボタンでホーム画面に戻る
+    ```
+    - バックエンド
+    ```
+    仕様
+    点数・%・日時に加えて、各単語とその正誤も保存する
+    詳細を押したときに、挑戦回ごとの単語の正誤を返す処理を用意し、履歴の検索には history_id と uid の両方を使う
+  
+    縛り
+    将来の単語ごとの集計のため、JSON ではなく1単語ずつDBに保存する　
+    ```
+    - エッジケース
+    ```
+    単語の正誤は直近5回分まで表示し、それより少ないときは 〇✕ を減らし、なければ何も表示しない
+    ```
+    - フロントエンド
+    ```
+    履歴画面に「挑戦回」「点数」「%」「日時」を並べ、右側に詳細ボタンを付ける
+    色合いを問題管理画面に合わせる
+    詳細画面の左上に「← 履歴画面へ」と「ホームへ」を並べる
+    ```
+    - 削除箇所
+    ```
+    結果表示の内容」「結果表示の流れ」の行
+    エッジケース「全問正解のとき: 間違えた問題の欄は『なし』」
+    ```
+    - 変更箇所
+    ```
+    結果表示項目：結果と詳細に分割
+    データ保存項目：正解した単語も保存
+    結果表示の流れ：履歴→詳細に
+    全問正解時のエッジケース：正誤関わらず表示する
+    フロントエンド：詳細ボタン、色合い、配置など明確に
+    ```
+  
 ### 設計・判断
 - `deploy.yml`の修正　新しく追加した`web/vps-web/backend/CLAUDE.md`がCDでデプロイされないように `--exclude='CLAUDE.md'`を追加した
 ### 学んだこと
 ### エラー・解決
 ### 次回やること
+- 仕様変更後の設計ファイルを使ってPlanモード再実行
+
 ## 日時
 ### 作業内容
 ### 設計・判断
