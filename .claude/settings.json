@@ -1,0 +1,13 @@
+{
+   "permissions": {
+     "deny": [
+       "Read(./web/vps-web/backend/.env)",
+       "Read(./web/vps-web/frontend/.env)",
+       "Read(./.env)",
+       "Read(~/.ssh/**)"
+     ],
+     "ask":[
+       "Bash(sudo:*)"
+     ]
+   }
+}
