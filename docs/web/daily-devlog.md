@@ -4406,6 +4406,210 @@ or Enterprise`を選択
 - answers: list[Answer]を縛る関数を入れていなかったため`curl`などでクイズの解答からじゃなくても、直接リクエストを送れることに気づいていなかった
 - 原因：`curl`などでリクエストを送れることを知ったのがこの関数を作った後だったから
 ### 次回やること
+
+## 2026-12-17
+### 作業内容
+#### 修正後のPlanモードの出力の確認と承認
+##### 出力の確認
+- 前回決めた指摘への対応を伝えてPlanモードを再実行　＊３の存在しないidは保存しないようにする
+```
+挑戦履歴機能 実装計画(レビュー指摘反映版)
+
+## Context
+
+設計書 docs/specs/challenge_history.md(ユーザー指定の challenge-history.md は存在せず、アンダースコア版が実体)の改訂と、計画レビューの指摘を反映した計画。
+
+- 単語を削除しても履歴は残す → 履歴は単語テーブルと紐づけず、単語の文字と正誤のみ保存(単語 id は保存しない)
+- 指摘1: 回答の中身を自由に作れる → 出題 id をセッションに保存し採点時に照合(使い捨て)
+- 指摘2: 回答件数に上限なし → 1件未満・100件以上を弾く
+- 指摘3: 存在しない id → 保存しない。件数のずれは既知の制約として設計書に記載
+- 指摘4: 「自分の履歴だけ返る」のテストでの証明 → 今回は保留
+- 既決: 直近5回は「その単語の全履歴の最新5回」、1000件上限は「ユーザーごと」
+
+進行ルール: バックエンド実装 → テスト → ⏸ 一時停止し指示者の確認・了承を待つ → 了承後にフロントエンド実装 → テスト。
+守るルール: 関連外コードは変更しない / 既存テーブル構造は変更しない(新規テーブル追加のみ) / ライブラリ変更なし / 既存コード変更箇所は報告。
+
+## バックエンド (web/vps-web/backend/)
+
+### 1. 新規テーブル (sql_dbmodels.py に追記のみ、create_all で作成)
+
+- SQLChallenge (webquiz_challenges)
+  - id PK, uid FK→webquiz_users.uid (index), score, attempt, percentage Float
+  - created_at DateTime(timezone=True, UTC now)
+- SQLChallengeWord (webquiz_challenge_words)
+  - id PK, challenge_id FK→webquiz_challenges.id (index), uid (index), word String, is_correct Boolean
+  - 単語 id 列なし・eng_vocabulary_words への FK なし → DELETE /api/data は無変更で動き、履歴は残る
+  - 1単語1行(将来の集計用)。index (uid, word)(直近5回取得用)
+
+### 2. 新規 history.py(履歴ロジック)
+
+- save_challenge(db, uid, score, attempt, percentage, word_results)
+  - Challenge 1行 + Word N行を保存 → commit
+  - ユーザーの件数が1000超なら、古い順に超過分の Word → Challenge を削除
+- list_challenges(db, uid)
+  - uid で絞り、新しい順に最大1000件。nth_back(1=最新)を付与
+- get_challenge_detail(db, uid, history_id)
+  - id == history_id AND uid == uid で取得(なければ None → 404)
+  - 各単語の recent は、同ユーザー・同じ単語文字列の最新5回(古い→新しい、0〜5件)
+  - row_number() over (partition by word order by challenge_id desc) <= 5 で取得し、整形は純粋関数 build_recent(rows) に分離
+  - 既知の制約: 単語を削除して同じ綴りで再登録した場合も同一単語として集計される(文字で紐づけるため)。設計書に記載
+
+### 3. main.py の変更(既存コード変更 → 報告対象)
+
+- prepare_questions(GET /api/quiz)
+  - 既存処理の後に、返す問題の id リストを request.session["quiz_ids"] に保存する1〜2行を追加。戻り値は不変
+- check_and_counter(POST /api/quiz)
+  - 既存の採点・点数計算ループは変更しない。前後に追加するのみ
+  - 前処理(追加)
+    1. len(answers) < 1 または >= 100 → 400
+    2. issued = request.session.pop("quiz_ids", None) で取り出し即削除(使い捨て。照合失敗時も消費され、同じ回答の再送は不可)
+    3. issued が無い、または answers の id が重複/issued に含まれない → 400
+  - 後処理(追加)
+    - 既存ループ後、solutions と ask_question の結果から (word, is_correct) を組み立て save_challenge を呼ぶ
+    - solutions に無い id(出題後に削除された等)は保存しない。ユーザー入力の文字列は保存しない
+    - 既存ループを変えないため、solutions 取得クエリに word 列を追加するのではなく、保存用に id → word を引く別クエリを後処理側で1本追加する(または solutions クエリへの列追加。どちらにするかは実装時に変更量の少ない方を選び報告)
+  - レスポンス形式は不変
+  - DB を変更するようになるため origin_checker を Depends に追加(backend ルール)
+- 新規ルート(login_checker、uid はセッションから)
+  - GET /api/history → [{history_id, nth_back, score, attempt, percentage, created_at}](無ければ [])
+  - GET /api/history/{history_id} → {history_id, score, attempt, percentage, created_at, words: [{word, is_correct, recent: [bool...]}]}、他人/不在 id は 404
+
+### 4. 設計書の更新 (docs/specs/challenge_history.md)
+
+「既知の制約」節を追記:
+
+- 出題後に単語が削除された場合、その単語は採点上 ✕ として問題数・点数・% に含まれるが、履歴の単語一覧には保存されないため件数がずれる
+- 直近5回は単語の文字で集計するため、削除後に同じ綴りで再登録した単語は同一扱い
+- 出題 id はセッション cookie に保存(最大99件)
+
+### 5. テスト(既存流儀: ルート関数直接呼び出し + MagicMock)
+
+- 新規 tests/test_history.py
+  - 保存: Challenge/Word が正しい値で add、採点結果由来のみ・不在 id は保存されない
+  - 1000件超で最古が削除 / 1000件以下は削除なし
+  - 一覧: 空→[]、新しい順・nth_back
+  - 詳細: 不在/他人 id で 404、build_recent で 5件超→5件・少ない→その件数・0件→空
+  - 単語削除後も残る: SQLChallengeWord に単語テーブルへの FK・id 列が無い、delete_question が履歴テーブルに触れない
+  - 不正回答: 0件・100件で 400、セッションに quiz_ids 無しで 400、出題外 id・重複 id で 400、照合後 quiz_ids が消えている(再送で 400)
+- 既存テスト(変更した関数に対応するもののみ最小修正)
+  - tests/test_check_and_counter.py: request_mock.session に quiz_ids を設定、patch("main.save_challenge")。レスポンス不変を確認
+  - tests/test_prepare_questions.py: セッション保存の追加で失敗する場合のみ調整
+- 指摘4(自分の履歴だけ返ることの証明)は保留
+- 実行: cd web/vps-web/backend && python -m pytest tests/ -v(.env と PostgreSQL が必要)
+
+## ⏸ 停止ポイント
+
+テスト結果、追加/変更ファイル、既存コードの変更箇所、API のレスポンス例を報告し、指示者の了承までフロントエンドに着手しない。
+
+## フロントエンド (web/vps-web/frontend/) ※了承後
+
+- 新規 src/types/history.ts、src/api/historyApi.ts(fetchHistories / fetchHistoryDetail、quizApi.ts のエラー処理流儀を踏襲)
+- 新規 src/pages/HistoryPage.tsx + HistoryPage.css(配色は DataPage.css に合わせる)
+  - 一覧: 「N回前 / 点数 / % / 日時」+右に「詳細」、スクロール、DataPage と同様のホームボタン。空なら「挑戦した履歴が存在しません」
+  - 詳細: 左上に「← 履歴画面へ」「ホームへ」。全単語の 〇/✕ と直近5回の 〇✕(少なければ減らし、無ければ表示なし)
+- src/App.tsx: /history ルート追加
+- src/pages/HomePage.tsx:57: 「前回結果 Coming Soon」→「挑戦履歴」リンク
+- 採点 POST が 400 を返すケース(セッション切れ等)の表示が既存 QuizPage で問題ないか確認し、必要なら相談
+- テスト: tests/pages.test.mjs:79,87-88 の「前回結果」前提を更新、新規 tests/history.test.mjs、API テスト追加
+- 実行: npm test と npx tsc -b
+
+## 検証(成功条件)
+
+- バックエンド・フロントエンドの新規 + 既存テストがすべて成功し、結果を報告
+- 仕様項目(一覧・詳細・空表示・1000件削除・直近5回の増減・単語削除後の保持・不正回答の拒否)をテストで確認(自分の履歴のみの証明は保留)
+
+## 留意点
+
+- 既存 check_and_counter の answers 空時の percentage 未定義問題は、件数チェック追加で結果的に到達しなくなる
+```
+- 確認項目
+  - 指摘への対応：OK
+  - ルール：OK
+  - テーブル設計：OK
+    - ２テーブルのモデル追加　SQLChallenge (webquiz_challenges),SQLChallengeWord (webquiz_challenge_words)
+    - １はid,uid,結果
+    - ２はid,uid,challenge_id,単語と正誤
+    - 単語検索や直近の結果表示への拡張
+ 
+  - 履歴用コードファイル：OK
+    - save_challenge：挑戦結果１行と挑戦した単語N行保存＋１０００件超過で削除
+    - list_challenges：挑戦履歴一覧
+    - get_challenge_detail：挑戦結果詳細（単語）　履歴id,uidともに一致で表示各単語の５件の正誤履歴
+  - main.py：OK
+    - prepare_questions：存在しないid検証用idリストをセッションに追加する機能の追加
+    - check_and_counter：挑戦件数フィルター追加、issuedに↑のリストを追加→解答のidと比較することで解答の不正をチェック　重複解答や別の問題にないidの解答など
+      - solutionsとask_question の結果をsave_challengeに送ることでDBに存在しない単語の登録を防ぐ
+      - 既存ループを変えないため、solutions 取得クエリに word 列を追加するのではなく、保存用に id → word を引く別クエリを後処理側で1本追加する(または solutions クエリへの列追加。どちらにするかは実装時に変更量の少ない方を選び報告)　→
+        solutionsで単語を取得するように元のコードの変更を許可　テストもそれに合わせて変更
+  - 設計書の更新：OK
+  - テスト：OK
+    - tests/test_history.py：保存のされ方、1000件の上限、一覧の空と並び順、詳細の404と直近5回、単語を消しても残るか、回答が1件から99件以外なら弾くか
+    - tests/test_check_and_counter.py：request用のモックを追加　issuedにidのリストモックが追加されるように
+    - test_prepare_questions.py：出題の関数がセッションにidを書き込む変更をしたので、それによるエラーがあれば修正
+  - 停止ポイント：OK
+  - フロントエンド：OK
+  - 成功条件：OK
+  - 留意点：OK
+- 追加の指示
+- solutionsで単語を取得するように元のコードの変更を許可　テストもそれに合わせて変更
+- テスト採点後、結果のDB保存に失敗したときに採点結果も返らない問題があるのでその修正案も指示　保存に失敗しても採点結果を返す
+- 追加指示反映結果：OK
+```
+- 保存失敗: save_challenge が例外を投げても採点結果が通常どおり返る、db.rollback() が呼ばれる、エラーログが出る(patch("main.logger") で確認)
+- solutions クエリへの列追加に合わせてモックの Row に word を追加
+- 保存用の単語は、既存の solutions 取得クエリに SQLQuestion.word 列を追加して取得する(別クエリは作らない)。ループ本体は変更しない
+```
+- ２で実行
+- バックエンドのテスト完了、変更箇所、追加・削除箇所、APIレスポンスを確認
+- フロントエンドのテスト完了、追加機能、変更箇所の確認
+- 相談事項
+```
+採点が 400 になったときの表示
+
+バックエンドの変更で、採点の POST が 400 を返すことがあります。たとえばセッションが切れたときや、同じ回答を2回送ったときです。今の QuizPage は変更していないので、そのときの動きは次のとおりです。
+
+- 「採点に失敗しました。（HTTP 400）」と出るだけで、バックエンドが返す理由は表示されません。
+- 出題した id はもう消えているので、もう一度送っても 400 になります。抜けるにはホームに戻って出題からやり直すしかありません。
+
+採点の結果は返らないので、点数が壊れることはありません。ただ、操作としては分かりにくいです。対応するなら、400 のときに「出題からやり直してください」と案内するのがよいと思いますが、QuizPage（既存の機能）を変えることになるので、まだ手を付けていません。
+```
+- 以下の使用に変更
+  - QuizPageへの変更を許可　「出題からやり直してください」と表示し、再出題　と　ホームへのボタンを追加
+  - 送信中は送信ボタンを押せないようにして、二重送信を防ぐ
+  - この部分だけ変更する
+
+### 設計・判断
+### 学んだこと
+### エラー・解決
+### 次回やること
+
+## 日時
+### 作業内容
+### 設計・判断
+### 学んだこと
+### エラー・解決
+### 次回やること
+
+## 日時
+### 作業内容
+### 設計・判断
+### 学んだこと
+### エラー・解決
+### 次回やること
+
+## 日時
+### 作業内容
+### 設計・判断
+### 学んだこと
+### エラー・解決
+### 次回やること
+## 日時
+### 作業内容
+### 設計・判断
+### 学んだこと
+### エラー・解決
+### 次回やること
+
 ## 日時
 ### 作業内容
 ### 設計・判断
