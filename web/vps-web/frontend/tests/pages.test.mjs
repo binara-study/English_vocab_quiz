@@ -184,6 +184,64 @@ for (const method of ["GET", "POST"]) {
   }
 }
 
+test("POST 400 asks to restart, hides resubmission and re-asks with the same count", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, method: options.method ?? "GET" });
+    if (options.method === "POST") return Response.json({ detail: "出題されていない回答が含まれています" }, { status: 400 });
+    return Response.json(questions);
+  };
+  await mount();
+  await start("2");
+  await grade();
+  assert.equal(currentPath(), "/quiz");
+  assert.equal(document.querySelector('[role="alert"]').textContent, "出題からやり直してください");
+  assert.equal(document.getElementById("submit-answers"), null);
+  const actions = document.querySelector(".restart-actions");
+  assert.deepEqual([...actions.children].map((item) => item.textContent), ["再出題", "ホームへ"]);
+  assert.equal(actions.querySelector("a").getAttribute("href"), "/");
+
+  await act(async () => actions.querySelector("button").click());
+  assert.deepEqual(calls.at(-1), { url: "/api/quiz?attempt_count=2", method: "GET" });
+  assert.equal(document.querySelectorAll(".question-row").length, 2);
+  assert.equal(document.querySelector('[role="alert"]'), null);
+  assert.equal(document.querySelector(".restart-actions"), null);
+  assert.equal(document.getElementById("submit-answers").disabled, false);
+});
+
+test("POST 400 ホームへ returns to the home page", async () => {
+  globalThis.fetch = async (_url, options = {}) => options.method === "POST"
+    ? Response.json({ detail: "回答数が不正です" }, { status: 400 })
+    : Response.json(questions);
+  await mount();
+  await start();
+  await grade();
+  await act(async () => document.querySelector(".restart-actions a").click());
+  assert.equal(currentPath(), "/");
+});
+
+test("submit button is disabled while grading and rapid clicks send only one POST", async () => {
+  let finish;
+  let posts = 0;
+  globalThis.fetch = (_url, options = {}) => {
+    if (options.method !== "POST") return Promise.resolve(Response.json(questions));
+    posts++;
+    return new Promise((resolve) => { finish = resolve; });
+  };
+  await mount();
+  await start();
+  const button = document.getElementById("submit-answers");
+  await act(async () => { button.click(); button.click(); });
+  assert.equal(posts, 1);
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, "採点しています…");
+  await act(async () => button.click());
+  assert.equal(posts, 1);
+  await act(async () => finish(Response.json(result)));
+  assert(text().includes("2問中 1問正解"));
+  assert.equal(posts, 1);
+});
+
 test("question count, answers, grading results and retry preserve the existing flow", async () => {
   const calls = [];
   globalThis.fetch = async (url, options) => {

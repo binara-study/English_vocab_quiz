@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { fetchQuestions, NO_WORDS_MESSAGE, QuizApiError, submitAnswers } from "../api/quizApi";
 import { QuestionCard } from "../components/QuestionCard";
@@ -15,6 +15,8 @@ export function QuizPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<QuizResult | null>(null);
+  const [mustRestart, setMustRestart] = useState(false);
+  const submitting = useRef(false);
   const errorContent = error === NO_WORDS_MESSAGE
     ? <>{error}。<Link to="/data">問題管理を開く</Link></>
     : error;
@@ -58,7 +60,8 @@ export function QuizPage() {
   };
 
   const gradeQuiz = async () => {
-    if (loading || questions.length === 0) return;
+    if (submitting.current || loading || mustRestart || questions.length === 0) return;
+    submitting.current = true; // state 反映前の連打でも二重送信しない
     setLoading(true);
     setError("");
     try {
@@ -69,10 +72,23 @@ export function QuizPage() {
       setPhase("result");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (caught) {
-      handleApiError(caught, "採点に失敗しました。");
+      if (caught instanceof QuizApiError && caught.status === 400) {
+        // 出題idは照合時に消費済みのため、同じ回答の再送はできない
+        setMustRestart(true);
+        setError("出題からやり直してください");
+      } else {
+        handleApiError(caught, "採点に失敗しました。");
+      }
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
+  };
+
+  const restartQuiz = () => {
+    const count = requestedCount;
+    retry();
+    void startQuiz(count);
   };
 
   const focusNext = (index: number) => {
@@ -90,6 +106,7 @@ export function QuizPage() {
     setAnswers({});
     setResult(null);
     setError("");
+    setMustRestart(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -136,9 +153,16 @@ export function QuizPage() {
           {phase === "answering" && (
             <div className="submit-area">
               {errorContent && <p className="error" role="alert">{errorContent}</p>}
-              <button id="submit-answers" className="primary-button" type="button" onClick={gradeQuiz} disabled={loading}>
-                {loading ? "採点しています…" : "回答を送信して採点"}
-              </button>
+              {mustRestart ? (
+                <div className="restart-actions">
+                  <button className="primary-button" type="button" onClick={restartQuiz} disabled={loading}>再出題</button>
+                  <Link className="secondary-button button-link" to="/">ホームへ</Link>
+                </div>
+              ) : (
+                <button id="submit-answers" className="primary-button" type="button" onClick={gradeQuiz} disabled={loading}>
+                  {loading ? "採点しています…" : "回答を送信して採点"}
+                </button>
+              )}
             </div>
           )}
         </section>
