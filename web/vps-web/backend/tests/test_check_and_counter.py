@@ -1,16 +1,16 @@
 import main
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from collections import namedtuple
 
-Row = namedtuple("Row", ["id", "meaning"])
+Row = namedtuple("Row", ["id", "meaning", "word"])
 
 request_mock = MagicMock()
 request_mock.session = {"uid": 10}
 
 db_all_true_mock = MagicMock()
 db_all_true_mock.query.return_value.filter.return_value.all.return_value = [
-    Row(1,"猫"),
-    Row(2,"犬")
+    Row(1,"猫","cat"),
+    Row(2,"犬","dog")
 ]
 
 def test_check_and_counter_all_true():
@@ -20,7 +20,10 @@ def test_check_and_counter_all_true():
     main.Answer(id=2, meaning="犬")
     ]
 
-    result = main.check_and_counter(request_mock, answers, db_all_true_mock)
+    request_mock.session["quiz_ids"] = [1, 2]
+    with patch("main.save_challenge") as save_mock:
+        result = main.check_and_counter(request_mock, answers, db_all_true_mock)
+    save_mock.assert_called_once_with(db_all_true_mock, 10, 2, 2, 100, [("cat", True), ("dog", True)])
     assert result == {
         "results": [
             {"result": "〇"},
@@ -39,7 +42,10 @@ def test_check_and_counter_half_true():
     main.Answer(id=2, meaning="オオカミ")
     ]
 
-    result = main.check_and_counter(request_mock, answers, db_all_true_mock)
+    request_mock.session["quiz_ids"] = [1, 2]
+    with patch("main.save_challenge") as save_mock:
+        result = main.check_and_counter(request_mock, answers, db_all_true_mock)
+    save_mock.assert_called_once_with(db_all_true_mock, 10, 1, 2, 50, [("cat", True), ("dog", False)])
     assert result == {
         "results": [
             {"result": "〇"},

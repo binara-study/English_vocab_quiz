@@ -19,6 +19,7 @@ from authlib.integrations.starlette_client import OAuth, OAuthError
 from auth_conf import CLIENT_ID, CLIENT_SECRET, SECRET_COOKEY
 from starlette.middleware.sessions import SessionMiddleware
 from identify_user import identify_user
+from history import save_challenge, list_challenges, get_challenge_detail
 from logging import getLogger, StreamHandler, Formatter, INFO, WARNING
 from joserfc.errors import JoseError
 from urllib.parse import urlsplit
@@ -141,10 +142,25 @@ def prepare_questions(attempt_count: int, request: Request, db: Session = Depend
         return "１つ以上を選択してください"
     else:
         questions = get_questions(uid, attempt_count, db)#DBから単語取得
+        request.session["quiz_ids"] = [question["id"] for question in questions] #採点時に照合するため出題idを保存
         return questions
 
 @app.post("/api/quiz")
-def check_and_counter(request: Request, answers: list[Answer], db: Session = Depends(get_db), login_check_result = Depends(login_checker), word_exist_checker_result = Depends(word_exist_checker)):
+def check_and_counter(request: Request, answers: list[Answer], db: Session = Depends(get_db), login_check_result = Depends(login_checker), word_exist_checker_result = Depends(word_exist_checker), origin_check_result = Depends(origin_checker)):
+    if len(answers) < 1 or len(answers) >= 100:
+        raise HTTPException(
+                status_code=400,
+                detail="回答数が不正です"
+                )
+
+    issued_ids = request.session.pop("quiz_ids", None) #照合後は消して再送できないようにする
+    checked_ids = [answer.id for answer in answers]
+    if not issued_ids or len(set(checked_ids)) != len(checked_ids) or not set(checked_ids) <= set(issued_ids):
+        raise HTTPException(
+                status_code=400,
+                detail="出題されていない回答が含まれています"
+                )
+
     score = 0
     attempt = 0
     results = []
@@ -155,7 +171,7 @@ def check_and_counter(request: Request, answers: list[Answer], db: Session = Dep
         answer_id = answer.id
         answer_ids.append(answer_id)
 
-    solutions = db.query(sql_dbmodels.SQLQuestion.id, sql_dbmodels.SQLQuestion.meaning).filter(sql_dbmodels.SQLQuestion.uid == uid, sql_dbmodels.SQLQuestion.id.in_(answer_ids)).all()
+    solutions = db.query(sql_dbmodels.SQLQuestion.id, sql_dbmodels.SQLQuestion.meaning, sql_dbmodels.SQLQuestion.word).filter(sql_dbmodels.SQLQuestion.uid == uid, sql_dbmodels.SQLQuestion.id.in_(answer_ids)).all()
 
 
     for answer in answers:
@@ -182,6 +198,18 @@ def check_and_counter(request: Request, answers: list[Answer], db: Session = Dep
 
         result_message = message(percentage)
 
+    #履歴保存: 採点結果(solutions)由来の単語のみ保存し、存在しないidは保存しない
+    word_results = []
+    for answer in answers:
+        for solution in solutions:
+            if solution.id == answer.id:
+                word_results.append((solution.word, ask_question(answer, solutions) == 1))
+    try:
+        save_challenge(db, uid, score, attempt, percentage, word_results)
+    except Exception as e:
+        db.rollback()
+        logger.error("履歴保存エラー uid=%s: %s", uid, e)
+
     return{
         "results": results,
         "attempt": attempt,
@@ -189,6 +217,23 @@ def check_and_counter(request: Request, answers: list[Answer], db: Session = Dep
         "percentage": percentage,
         "message": result_message
     }
+
+
+@app.get("/api/history")
+def get_histories(request: Request, db: Session = Depends(get_db), login_check_result = Depends(login_checker)):
+    uid = request.session.get('uid')
+    return list_challenges(db, uid)
+
+@app.get("/api/history/{history_id}")
+def get_history_detail(history_id: int, request: Request, db: Session = Depends(get_db), login_check_result = Depends(login_checker)):
+    uid = request.session.get('uid')
+    detail = get_challenge_detail(db, uid, history_id)
+    if detail is None:
+        raise HTTPException(
+                status_code=404,
+                detail="履歴が存在しません"
+                )
+    return detail
 
 
 @app.get("/api/data")
