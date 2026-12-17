@@ -1,0 +1,24 @@
+/* 挑戦履歴: 配色・レイアウトは DataPage.css の data-* クラスを共用 */
+.history-page .data-button.button-link { flex-shrink: 0; }
+.history-summary {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 5.5em 1fr 1fr 2fr;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.history-summary time { color: #646777; font-size: .9rem; }
+.history-detail-nav { justify-content: flex-start; gap: 20px; }
+.history-detail-nav .back-link { display: inline-flex; align-items: center; gap: 6px; }
+.history-detail-nav .back-link span { font: bold 1.4rem/1 sans-serif; }
+.history-detail-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: #646777; }
+.history-word { gap: 16px; }
+.history-mark { width: 1.6em; text-align: center; font-weight: 700; font-size: 1.15rem; }
+.history-word.correct .history-mark, .recent-correct { color: #258442; }
+.history-word.incorrect .history-mark, .recent-incorrect { color: #c13e37; }
+.history-word-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.history-recent { display: inline-flex; gap: 6px; font-weight: 700; letter-spacing: .02em; }
+@media (max-width: 600px) {
+  .history-summary { grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+}

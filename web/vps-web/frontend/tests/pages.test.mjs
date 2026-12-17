@@ -59,7 +59,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-test("home links to problem management and login, with only previous results disabled", async () => {
+test("home links to challenge history, problem management and login, with no disabled menu", async () => {
   await mount("/");
   assert.equal(document.querySelector("h1").textContent, "MY  VOCABULARY QUIZ");
   const description = document.querySelector(".hero-panel .lead");
@@ -76,16 +76,15 @@ test("home links to problem management and login, with only previous results dis
   const rows = [...document.querySelector(".home-menu").children];
   assert.equal(rows.length, 4);
   assert.equal(rows[0].textContent, "挑戦する");
-  assert(rows[1].textContent.startsWith("前回結果"));
+  assert.equal(rows[1].textContent, "挑戦履歴");
+  assert.equal(rows[1].getAttribute("href"), "/history");
   assert.equal(rows[2].textContent, "問題管理");
   assert.equal(rows[2].getAttribute("href"), "/data");
   assert(rows[3].classList.contains("home-auth-actions"));
   assert.equal(rows[3].children[0], login);
   assert.equal(rows[3].children[1].textContent, "ログアウト");
-  const disabled = [...document.querySelectorAll("button:disabled")];
-  assert.equal(disabled.length, 1);
-  assert(disabled[0].textContent.includes("前回結果"));
-  assert(disabled.every((button) => button.textContent.includes("Coming Soon")));
+  assert.equal(document.querySelectorAll("button:disabled").length, 0);
+  assert(!text().includes("Coming Soon"));
   await act(async () => document.querySelector('a[href="/quiz"]').click());
   assert.equal(currentPath(), "/quiz");
   assert(document.querySelector('input[type="number"]'));
@@ -240,7 +239,7 @@ for (const [authResult, message] of authResultCases) {
     assert.equal(notice.textContent, message);
     assert.equal(notice.classList.contains("error"), authResult !== "allowed");
     assert(document.querySelector('a[href="/api/login"]'));
-    assert.equal(document.querySelectorAll("button:disabled").length, 1);
+    assert.equal(document.querySelectorAll("button:disabled").length, 0);
     assert.equal(document.querySelector(".question-list"), null);
   });
 }
