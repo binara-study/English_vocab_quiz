@@ -84,6 +84,7 @@ input:focus { border-color: #705de4; box-shadow: 0 0 0 3px rgba(112, 93, 228, .1
 .incorrect .result-mark { color: #c13e37; }
 .submit-area { padding: 10px 36px 36px; display: grid; gap: 14px; }
 .submit-area .primary-button { justify-self: end; }
+.restart-actions { justify-self: end; display: flex; flex-wrap: wrap; gap: 10px; }
 
 .result-summary { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 20px; }
 .result-summary h2 { margin-bottom: 8px; font-size: 2rem; }

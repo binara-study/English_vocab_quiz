@@ -54,7 +54,7 @@ export function HomePage() {
           <h2 id="menu-title" className="menu-title">メニュー</h2>
           <div className="home-menu">
             <Link className="primary-button button-link" to="/quiz">挑戦する</Link>
-            <button className="secondary-button" type="button" disabled>前回結果 <span className="coming-soon">Coming Soon</span></button>
+            <Link className="secondary-button button-link" to="/history">挑戦履歴</Link>
             <Link className="secondary-button button-link" to="/data">問題管理</Link>
             <div className="home-auth-actions">
               <a className="secondary-button button-link" href={LOGIN_URL}>Googleでログイン</a>
