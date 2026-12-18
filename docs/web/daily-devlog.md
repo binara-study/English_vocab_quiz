@@ -4583,12 +4583,21 @@ or Enterprise`を選択
 ### エラー・解決
 ### 次回やること
 
-## 日時
+## 2026-12-18
 ### 作業内容
+#### PR作成
+-　[詳細](https://github.com/binara-study/DevOps-Study-Log/blob/942908dcdab18585368d061599ef1b388e7e617b/Git/Branch/Branch.md)
+- コンフリクト解消 → push でPRを送る
+- claudeに PR の description を作らせる
+- PRを作成しmainにマージ　(作成時CI　マージ時CD)
+- ブランチを削除しローカルにも適用
+- webページで確認　
 ### 設計・判断
+- Codexに作らせたUIを変更　「WORDS FOR TODAY」を削除
 ### 学んだこと
 ### エラー・解決
 ### 次回やること
+- docker環境構築
 
 ## 日時
 ### 作業内容
