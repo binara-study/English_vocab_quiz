@@ -123,7 +123,6 @@ export function QuizPage() {
           {phase === "result" && result ? <ResultSummary result={result} onRetry={retry} /> : (
             <header className="quiz-header">
               <div>
-                <p className="eyebrow">WORDS FOR TODAY</p>
                 <h1>英単語の意味を入力</h1>
                 <p>空欄は不正解として採点されます。</p>
               </div>
