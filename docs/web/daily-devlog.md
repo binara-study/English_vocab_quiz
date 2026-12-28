@@ -4599,8 +4599,51 @@ or Enterprise`を選択
 ### 次回やること
 - docker環境構築
 
-## 日時
+## 2026-12-28
 ### 作業内容
+#### Docker環境構築
+##### 実装計画
+```
+1.ブランチを切る
+↓
+2.ローカルでdocker基盤に変更　（アプリ部分のみ）
+↓
+3.テスト
+↓
+4.VPS に docker engine導入
+↓
+5.CI/CD修正　（docker起動など）
+↓
+6.本番環境テスト
+```
+- ローカルにはnginx環境が無いのでフロントエンドは保留
+##### 実装ログ
+###### 1
+- ` git checkout -b feat
+ure/docker`でブランチ作成
+###### 2
+- `web/vps-web/backend/`に`Dockerfile`を作る
+- `.venv/bin/python --version`で VPS の python バージョンを確認　Python 3.12.3
+- 土台のイメージを指定 `FROM python:3.12-slim`
+- `WORKDIR /app`
+- マルチステージビルドは使わない
+- `COPY requirements.txt requirements.txt`でイメージの`/apt/`に `requirements.txt`をコピー
+- `RUN pip install -r requirements.txt`で依存関係をインストール
+- `COPY . .`でアプリのバックエンドを `/app` にコピー　`requirements.txt`も一緒に再度コピーされるが放置
+- `EXPOSE 8000`で FastAPI が nginx からの通信を受け取ることを明記　（メモ用途）
+```
+FROM python:3.12-slim
+
+WORKDIR /app
+
+COPY requirements.txt requirements.txt
+RUN pip install -r requirements.txt
+
+COPY . .
+
+EXPOSE 8000
+```
+
 ### 設計・判断
 ### 学んだこと
 ### エラー・解決
