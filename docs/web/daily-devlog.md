@@ -4664,12 +4664,57 @@ CMD ["python3", "-m", "uvicorn", "main:app", "--host", "0.0.0.0" ,"--port", "800
 ### エラー・解決
 ### 次回やること
 
-## 日時
+## 2026-12-31
 ### 作業内容
+#### Docker構築続き
+##### 1.4 コンテナの起動
+- 8000番ポートで待ち受ける設定にしているので起動オプションで `-p 8000:8000`でポート指定
+- `.env`が無いことによるエラー発生
+- 先に`compose`を作って指定する
+##### docker-compose.ymlの作成
+- `web/vps-web/`に`docker-compose.yml`ファイルを作る
+- 困りごと
+  - CD では `backend/*` を `/opt/webquiz/` に差分転送するので ↑ の場所に置くと送られない
+  - また、VPS上ではバックエンドとフロントエンドの場所が離れているのでフロントエンドコンテナ化するときはどうすべきか
+- 解決
+  - `deploy-yml`の変更
+  - アプリの中身自体じゃなく、イメージごと送るので今までの場所関係なくコンテナ用の置き場を作るか、`/opt/webquiz/`に送ればよい
+  - VPS に置くのは compose と `.env`
+- ファイル書き込み
+```
+services:
+  backend:
+    image: webquiz-backend
+    container_name: webquiz-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - 8000:8000
+    env_file:
+      - ./backend/.env
+```
+  - 実行後　エラー発生`connection to server at "localhost" ..., port 5432 failed: Connection refused
+webquiz-backend exited with code 1`
+  - `.env`内で DB の接続先を localhost にしており、コンテナ自身の localhost の DB を探したことによるエラーが発生した
+  - `.env`の内容を変更してコンテナからホストのDBに接続できるようにした`.env.docker`を作成する
+    - コンテナからホストへの指定の方法：　DBの接続情報の localhost の部分を `host.docker.internal`に変更する
+  - compose ファイルの　`env_file` の指定を `.env.docker` に変更して再度実行
+  - Swagger UI で起動を確認
+##### フロントエンドと接続確認
+- `npm run dev`でフロントエンド実行
+- ホストの8000とコンテナの8000を接続しているので VITE の接続先は変更しなくてよい
+- 接続確認後　ログイン等テスト成功
+#### commit と push
+- 作業の区切りで　commit , push
+- `git status`で` web/vps-web/backend/.env.docker`があるのを確認したので　`.gitignore`を修正
+- `.env.*`を追記
+- 除外を確認後　add commit push
 ### 設計・判断
 ### 学んだこと
 ### エラー・解決
 ### 次回やること
+‐ VPSにデプロイ　（deploy.ymlの修正、VPS内に .env.docker の追加、GHCR設定）
 ## 日時
 ### 作業内容
 ### 設計・判断
