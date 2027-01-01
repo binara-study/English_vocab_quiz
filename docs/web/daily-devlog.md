@@ -4599,19 +4599,122 @@ or Enterprise`を選択
 ### 次回やること
 - docker環境構築
 
-## 日時
+## 2026-12-29
 ### 作業内容
+#### Docker構築
+##### 計画
+- 1. ローカルでバックエンドを Docker 化 
+   ↓
+- 2. ローカルでテスト（自動テスト、画面、Google ログイン）
+   ↓
+- 3. PR → main にマージ
+   ↓
+- 4. VPS の準備
+   ↓
+- 5. deploy.yml を変更
+   ↓
+- 6. 本番で確認
+   ↓
+- 7. フロントエンドの Docker 化 （保留）
+##### 1.1 Dockerfileの作成
+- ブランチを切る
+- backend に `Dockerfile` を作成
+  - ベースイメージ　python:3.12-slim （VPSで確認）
+  - WOKDIR　/app
+  - `COPY requirements.txt requirements.txt`で`/app/`に`requirements.txt`をコピー
+  - `RUN pip install -r requirements.txt`でインストール
+  - `COPY . .`でバックエンドを`/app`にコピー `requirements.txt`もコピーされるがそのまま
+    - 注：`.env`も一緒にイメージに保存されてしまうので危険　`.dockerignore`でイメージに保存されないようにする
+  - `EXPOSE 8000`でコンテナが8000番から通信を受け取ることを明記（メモだけ）
+  - `CMD ["python3", "-m", "uvicorn", "main:app", "--host", "0.0.0.0" ,"--port", "8000", "--workers", "1"]`でコンテナ起動時にバックエンドサーバー起動コマンドを実行させるようにする
+    - systemd の `webquiz.service` では `--host 127.0.0.1`　だが、コンテナの場合はコンテナ内からの通信しか受け取らなくなるので`0.0.0.0`でコンテナ以外から受け取れるようにする
+   - この時点ではコンテナ内のネットワークで`0.0.0.0`で通信を待ち受けているだけなので安全　コンテナ起動時のオプションでは開くポートや通信の受付口を制限する必要がある
+```
+FROM python:3.12-slim
+
+WORKDIR /app
+
+COPY requirements.txt requirements.txt
+RUN pip install -r requirements.txt
+
+COPY . .
+
+EXPOSE 8000
+
+CMD ["python3", "-m", "uvicorn", "main:app", "--host", "0.0.0.0" ,"--port", "8000", "--workers", "1"]
+```
+##### 1.2 .dockerignoreの作成
+- `.gitignore`で除外しているものとdocker内に置く必要が無いもの、本番環境にしかない物を列挙してファイルに書く
+```
+**/.env
+**/.venv/
+**/__pycache__/
+**/webserver.sh
+**/venv.sh
+**/tests/**
+**/practice_tests/**
+**/CLAUDE.md
+**/.env.*
+**/.pytest_cache
+```
+##### 1.3　ビルド
+- `docker build -t webquiz-backend .`を`backend/`で実行してイメージを作成
 ### 設計・判断
 ### 学んだこと
 ### エラー・解決
 ### 次回やること
 
-## 日時
+## 2026-12-31
 ### 作業内容
+#### Docker構築続き
+##### 1.4 コンテナの起動
+- 8000番ポートで待ち受ける設定にしているので起動オプションで `-p 8000:8000`でポート指定
+- `.env`が無いことによるエラー発生
+- 先に`compose`を作って指定する
+##### docker-compose.ymlの作成
+- `web/vps-web/`に`docker-compose.yml`ファイルを作る
+- 困りごと
+  - CD では `backend/*` を `/opt/webquiz/` に差分転送するので ↑ の場所に置くと送られない
+  - また、VPS上ではバックエンドとフロントエンドの場所が離れているのでフロントエンドコンテナ化するときはどうすべきか
+- 解決
+  - `deploy-yml`の変更
+  - アプリの中身自体じゃなく、イメージごと送るので今までの場所関係なくコンテナ用の置き場を作るか、`/opt/webquiz/`に送ればよい
+  - VPS に置くのは compose と `.env`
+- ファイル書き込み
+```
+services:
+  backend:
+    image: webquiz-backend
+    container_name: webquiz-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - 8000:8000
+    env_file:
+      - ./backend/.env
+```
+  - 実行後　エラー発生`connection to server at "localhost" ..., port 5432 failed: Connection refused
+webquiz-backend exited with code 1`
+  - `.env`内で DB の接続先を localhost にしており、コンテナ自身の localhost の DB を探したことによるエラーが発生した
+  - `.env`の内容を変更してコンテナからホストのDBに接続できるようにした`.env.docker`を作成する
+    - コンテナからホストへの指定の方法：　DBの接続情報の localhost の部分を `host.docker.internal`に変更する
+  - compose ファイルの　`env_file` の指定を `.env.docker` に変更して再度実行
+  - Swagger UI で起動を確認
+##### フロントエンドと接続確認
+- `npm run dev`でフロントエンド実行
+- ホストの8000とコンテナの8000を接続しているので VITE の接続先は変更しなくてよい
+- 接続確認後　ログイン等テスト成功
+#### commit と push
+- 作業の区切りで　commit , push
+- `git status`で` web/vps-web/backend/.env.docker`があるのを確認したので　`.gitignore`を修正
+- `.env.*`を追記
+- 除外を確認後　add commit push
 ### 設計・判断
 ### 学んだこと
 ### エラー・解決
 ### 次回やること
+‐ VPSにデプロイ　（deploy.ymlの修正、VPS内に .env.docker の追加、GHCR設定）
 ## 日時
 ### 作業内容
 ### 設計・判断
