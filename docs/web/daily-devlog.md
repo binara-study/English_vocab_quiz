@@ -4740,14 +4740,24 @@ Filesystem      Size  Used Avail Use% Mounted on
     - `sudo chmod 600 /swapfile` 
     - `sudo mkswap /swapfile`でファイルをスワップにする　``
     - `sudo swapon /swapfile`でスワップ領域を有効化
+    - `sudo cp /etc/fstab /etc/fstab.bak`で fstab をバックアップ
+    - `echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab` で　fstab に追記することで起動時に swapon されるようにする
+    - `sudo findmnt --verify`で fstab の構文ミスや指定先の有無を確認
+    - `tail -n 3 /etc/fstab` fstab に追加されているか確認
+    - `sudo systemctl daemon-reload`で変更を適用
+    - `sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin`でインストール
+    - `sudo docker run --rm hello-world`でコンテナを起動できるか確認
 
 ##### 4.2 `.env.docker`の作成
+‐ `/opt/webquiz`に `.env.docker`を作成　
+‐ 権限を644に変更　所有者を root:webquiz に変更
 - `.env`の localhost を host.docker.internal に変更
 
 ### 設計・判断
 ### 学んだこと
 ### エラー・解決
 ### 次回やること
+‐ deplpy.ymlの修正
 
 ## 日時
 ### 作業内容
