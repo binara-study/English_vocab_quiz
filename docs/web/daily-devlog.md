@@ -4742,6 +4742,7 @@ Filesystem      Size  Used Avail Use% Mounted on
     - `sudo swapon /swapfile`でスワップ領域を有効化
 
 ##### 4.2 `.env.docker`の作成
+- `.env`の localhost を host.docker.internal に変更
 
 ### 設計・判断
 ### 学んだこと
