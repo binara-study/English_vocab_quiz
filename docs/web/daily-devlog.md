@@ -4701,7 +4701,7 @@ webquiz-backend exited with code 1`
     - コンテナからホストへの指定の方法：　DBの接続情報の localhost の部分を `host.docker.internal`に変更する
   - compose ファイルの　`env_file` の指定を `.env.docker` に変更して再度実行
   - Swagger UI で起動を確認
-##### フロントエンドと接続確認
+#### 2 フロントエンドと接続後　テスト
 - `npm run dev`でフロントエンド実行
 - ホストの8000とコンテナの8000を接続しているので VITE の接続先は変更しなくてよい
 - 接続確認後　ログイン等テスト成功
@@ -4715,8 +4715,34 @@ webquiz-backend exited with code 1`
 ### エラー・解決
 ### 次回やること
 ‐ VPSにデプロイ　（deploy.ymlの修正、VPS内に .env.docker の追加、GHCR設定）
-## 日時
+
+## 2026-01-01
 ### 作業内容
+#### 3 PR作成とmainへのマージ
+‐ CD を変更していないので、マージしてもファイルが移動するだけで影響がなく、ブランチが長くなるのを防ぐために一度区切る
+- `deploy.yml` を変更していないので `backend/` の中身しか送られておらず、　`docker-compose.yml` は送られていない
+#### 4 VPS内の調整
+##### 4.1 docker engine の導入
+- 公式手順に従い docker engine を導入　[詳細](https://github.com/binara-study/DevOps-Study-Log/blob/c58a7da03b29a7dd80690d21cf6e1698be7ee4f9/Container/Docker/Docker.md)
+- スワップ領域の設定
+  - `free -h && df -h /`でメモリ、Swap とディスクのの空きを確認
+```
+                 total        used        free      shared  buff/cache   available
+Mem:           960Mi       456Mi       149Mi        15Mi       545Mi       503Mi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda2        50G  6.7G   40G  15% /
+```
+  - 結果　ディスク空き容量はあるがメモリをすでに 半分ほど使っており Swap が無いことを確認できた
+  - ここで Docker Engine を起動して、コンテナを起動したり、切り替え作業を行うとメモリが足りなくなる可能性があるので、スワップ領域を作る
+  - Swap 作成手順
+    - `dd`でスワップ用のファイルを作る　`sudo dd if=/dev/zero of=/swapfile bs=1M count=2048`でゼロだけが詰まった2GBの空ファイルを、/swapfile に作る
+    - `sudo chmod 600 /swapfile` 
+    - `sudo mkswap /swapfile`でファイルをスワップにする　``
+    - `sudo swapon /swapfile`でスワップ領域を有効化
+
+##### 4.2 `.env.docker`の作成
+
 ### 設計・判断
 ### 学んだこと
 ### エラー・解決
