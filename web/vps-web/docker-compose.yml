@@ -1,0 +1,13 @@
+services:
+  backend:
+    image: webquiz-backend
+    container_name: webquiz-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - 8000:8000
+    env_file:
+      - ./backend/.env.docker
+
+  

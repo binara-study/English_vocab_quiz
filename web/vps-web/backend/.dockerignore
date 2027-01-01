@@ -1,0 +1,10 @@
+**/.env
+**/.venv/
+**/__pycache__/
+**/webserver.sh
+**/venv.sh
+**/tests/**
+**/practice_tests/**
+**/CLAUDE.md
+**/.env.*
+**/.pytest_cache
